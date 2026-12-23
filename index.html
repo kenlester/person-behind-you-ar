@@ -1,0 +1,963 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+  />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Person Behind You — AR Filter</title>
+  <style>
+    :root {
+      --glass-bg: rgba(14, 14, 18, 0.62);
+      --glass-border: rgba(255, 255, 255, 0.18);
+      --accent: #ff3b30;
+      --text: #ffffff;
+      --text-muted: rgba(255, 255, 255, 0.72);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      background: #000;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      color: var(--text);
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #webcam {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    #arCanvas {
+      display: block;
+      width: 100vw;
+      height: 100dvh;
+    }
+
+    #statusBar {
+      position: fixed;
+      top: max(14px, env(safe-area-inset-top));
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: var(--glass-bg);
+      border: 1px solid var(--glass-border);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      font-size: 13px;
+      font-weight: 500;
+      z-index: 10;
+      pointer-events: none;
+      white-space: nowrap;
+      transition: opacity 0.25s ease;
+    }
+
+    .rec-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--accent);
+      display: none;
+      animation: pulse 1s infinite ease-in-out;
+    }
+
+    .rec-dot.active {
+      display: inline-block;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.35; transform: scale(0.8); }
+    }
+
+    #controls {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      padding: 14px 14px max(18px, env(safe-area-inset-bottom));
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      background: linear-gradient(to top, rgba(0, 0, 0, 0.78) 0%, rgba(0, 0, 0, 0) 100%);
+      z-index: 10;
+      transition: opacity 0.25s ease;
+    }
+
+    #statusBar.ui-hidden,
+    #controls.ui-hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    #toggleUiBtn {
+      position: fixed;
+      top: max(14px, env(safe-area-inset-top));
+      right: max(14px, env(safe-area-inset-right));
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: 1px solid var(--glass-border);
+      background: var(--glass-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: var(--text);
+      font-size: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      z-index: 15;
+      transition: opacity 0.25s ease, transform 0.12s ease;
+    }
+
+    #toggleUiBtn:active {
+      transform: scale(0.92);
+    }
+
+    #toggleUiBtn.ui-hidden {
+      opacity: 0.28;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid var(--glass-border);
+      background: var(--glass-bg);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      color: var(--text);
+      border-radius: 16px;
+      padding: 12px 6px;
+      min-height: 58px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.12s ease, background 0.2s ease, border-color 0.2s ease;
+    }
+
+    .btn:active {
+      transform: scale(0.94);
+    }
+
+    .btn .icon {
+      font-size: 20px;
+      line-height: 1;
+    }
+
+    .btn.recording {
+      background: rgba(255, 59, 48, 0.85);
+      border-color: rgba(255, 255, 255, 0.45);
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      pointer-events: none;
+    }
+
+    #overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(6, 6, 10, 0.9);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 28px;
+      text-align: center;
+      z-index: 30;
+      transition: opacity 0.35s ease;
+    }
+
+    #overlay.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .spinner {
+      width: 44px;
+      height: 44px;
+      border: 3.5px solid rgba(255, 255, 255, 0.16);
+      border-top-color: #ffffff;
+      border-radius: 50%;
+      animation: spin 0.85s linear infinite;
+      margin-bottom: 18px;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    #overlayTitle {
+      font-size: 18px;
+      font-weight: 700;
+      margin: 0 0 8px;
+    }
+
+    #overlayMsg {
+      font-size: 14px;
+      line-height: 1.45;
+      color: var(--text-muted);
+      max-width: 320px;
+      margin: 0;
+    }
+
+    #retryBtn {
+      margin-top: 18px;
+      padding: 12px 22px;
+      border-radius: 999px;
+      border: none;
+      background: #fff;
+      color: #000;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <video id="webcam" autoplay playsinline muted></video>
+  <canvas id="arCanvas"></canvas>
+
+  <div id="statusBar" class="ui-hidden">
+    <span id="recDot" class="rec-dot"></span>
+    <span id="statusText">Shadow mode • Tap screen for controls</span>
+  </div>
+
+  <button id="toggleUiBtn" class="ui-hidden" type="button" aria-label="Show Controls" title="Hide/Show UI">👁️</button>
+
+  <div id="controls" class="ui-hidden">
+    <button id="flipBtn" class="btn" type="button" aria-label="Flip Camera">
+      <span class="icon">🔄</span>
+      <span>Flip</span>
+    </button>
+    <button id="triggerBtn" class="btn" type="button" aria-label="Trigger Peek">
+      <span class="icon">👻</span>
+      <span>Peek Now</span>
+    </button>
+    <button id="styleBtn" class="btn" type="button" aria-label="Switch Style">
+      <span class="icon">🎭</span>
+      <span id="styleLabel">Shadow</span>
+    </button>
+    <button id="recordBtn" class="btn" type="button" aria-label="Record Video">
+      <span class="icon" id="recordIcon">⏺️</span>
+      <span id="recordLabel">Record</span>
+    </button>
+  </div>
+
+  <div id="overlay">
+    <div id="spinner" class="spinner"></div>
+    <h1 id="overlayTitle">Loading Person Behind You AR</h1>
+    <p id="overlayMsg">Initializing MediaPipe Segmentation &amp; camera…</p>
+    <button id="retryBtn" type="button">Try Again</button>
+  </div>
+
+  <script type="module">
+    import {
+      ImageSegmenter,
+      FilesetResolver
+    } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/vision_bundle.mjs";
+
+    // =========================================================================
+    // CONFIGURATION
+    // =========================================================================
+    const CONFIG = {
+      // Optional: paste a transparent PNG cutout of a person/figure
+      // Leave null to use the built-in procedural horror figure renderer.
+      CUSTOM_FIGURE_IMAGE_URL: null,
+
+      WASM_CDN: "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/wasm",
+      SEGMENTER_MODEL_URL:
+        "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite",
+
+      STYLES: ["Shadow", "Watcher", "Glitch"]
+    };
+
+    // =========================================================================
+    // DOM & OFFSCREEN COMPOSITING CANVASES
+    // =========================================================================
+    const video = document.getElementById("webcam");
+    const canvas = document.getElementById("arCanvas");
+    const ctx = canvas.getContext("2d", { alpha: false });
+
+    // Offscreen canvases for clean foreground/background occlusion
+    const fgCanvas = document.createElement("canvas");
+    const fgCtx = fgCanvas.getContext("2d");
+    const maskCanvas = document.createElement("canvas");
+    const maskCtx = maskCanvas.getContext("2d");
+    let maskImageData = null;
+
+    const overlay = document.getElementById("overlay");
+    const spinner = document.getElementById("spinner");
+    const overlayTitle = document.getElementById("overlayTitle");
+    const overlayMsg = document.getElementById("overlayMsg");
+    const retryBtn = document.getElementById("retryBtn");
+
+    const statusBar = document.getElementById("statusBar");
+    const statusText = document.getElementById("statusText");
+    const controlsBar = document.getElementById("controls");
+    const toggleUiBtn = document.getElementById("toggleUiBtn");
+    const recDot = document.getElementById("recDot");
+
+    const flipBtn = document.getElementById("flipBtn");
+    const triggerBtn = document.getElementById("triggerBtn");
+    const styleBtn = document.getElementById("styleBtn");
+    const styleLabel = document.getElementById("styleLabel");
+    const recordBtn = document.getElementById("recordBtn");
+    const recordIcon = document.getElementById("recordIcon");
+    const recordLabel = document.getElementById("recordLabel");
+
+    let imageSegmenter = null;
+    let currentStream = null;
+    let facingMode = "user";
+    let lastVideoTime = -1;
+    let lastFrameTime = performance.now();
+    let styleIndex = 0;
+
+    // Optional custom cutout image
+    let customFigure = null;
+    let customFigureReady = false;
+    if (CONFIG.CUSTOM_FIGURE_IMAGE_URL) {
+      customFigure = new Image();
+      customFigure.crossOrigin = "anonymous";
+      customFigure.onload = () => { customFigureReady = true; };
+      customFigure.onerror = () => { customFigureReady = false; };
+      customFigure.src = CONFIG.CUSTOM_FIGURE_IMAGE_URL;
+    }
+
+    // Recording state
+    let mediaRecorder = null;
+    let recordedChunks = [];
+    let isRecording = false;
+    let recordStartTime = 0;
+
+    // =========================================================================
+    // "PERSON BEHIND YOU" SUSPENSE DIRECTOR & STATE
+    // =========================================================================
+    const figureState = {
+      phase: "HIDDEN",       // "HIDDEN" | "PEEK_IN" | "STARE" | "DUCK_OUT" | "LUNGE"
+      timer: 2.2,            // countdown until next event
+      side: 1,               // -1 = left shoulder, +1 = right shoulder
+      amount: 0,             // 0 = tucked behind user, 1 = fully peeking
+      depthScale: 0.78,      // perceived distance behind user
+      headTilt: 0,
+      breathPhase: 0,
+      glitchTimer: 0,
+      userCenterX: 0.5,      // tracked foreground centroid X (0..1)
+      prevUserCenterX: 0.5,
+      userTopY: 0.25,
+      userWidth: 0.4
+    };
+
+    function triggerFigureEvent(forceLunge = false) {
+      figureState.side = Math.random() < 0.5 ? -1 : 1;
+      if (forceLunge || (Math.random() < 0.28 && figureState.phase === "HIDDEN")) {
+        figureState.phase = "LUNGE";
+        figureState.timer = 1.6;
+        figureState.depthScale = 0.82;
+      } else {
+        figureState.phase = "PEEK_IN";
+        figureState.timer = 1.5;
+        figureState.depthScale = 0.72 + Math.random() * 0.14;
+      }
+      figureState.headTilt = (Math.random() - 0.5) * 0.16;
+    }
+
+    function updateFigureDirector(dt, userMovedQuickly) {
+      figureState.breathPhase += dt * 1.9;
+      if (figureState.glitchTimer > 0) figureState.glitchTimer = Math.max(0, figureState.glitchTimer - dt);
+
+      // Viral reaction: if user suddenly turns or ducks, the figure quickly hides!
+      if (userMovedQuickly && (figureState.phase === "STARE" || figureState.phase === "PEEK_IN")) {
+        figureState.phase = "DUCK_OUT";
+        figureState.timer = 0.35;
+      }
+
+      switch (figureState.phase) {
+        case "HIDDEN":
+          figureState.amount = Math.max(0, figureState.amount - dt * 3);
+          figureState.timer -= dt;
+          if (figureState.timer <= 0) {
+            triggerFigureEvent(false);
+          }
+          break;
+
+        case "PEEK_IN":
+          figureState.amount = Math.min(1, figureState.amount + dt * 0.85);
+          figureState.timer -= dt;
+          if (figureState.timer <= 0 || figureState.amount >= 1) {
+            figureState.phase = "STARE";
+            figureState.timer = 2.4 + Math.random() * 2.2;
+          }
+          break;
+
+        case "STARE":
+          figureState.amount = 1;
+          figureState.timer -= dt;
+          if (Math.random() < 0.015) figureState.glitchTimer = 0.12;
+          if (figureState.timer <= 0) {
+            figureState.phase = "DUCK_OUT";
+            figureState.timer = 0.65;
+          }
+          break;
+
+        case "LUNGE":
+          figureState.amount = Math.min(1.12, figureState.amount + dt * 2.4);
+          figureState.depthScale = Math.min(1.06, figureState.depthScale + dt * 0.28);
+          figureState.timer -= dt;
+          if (figureState.timer <= 0) {
+            figureState.phase = "DUCK_OUT";
+            figureState.timer = 0.4;
+          }
+          break;
+
+        case "DUCK_OUT":
+          figureState.amount = Math.max(0, figureState.amount - dt * 2.8);
+          if (figureState.amount <= 0.01) {
+            figureState.phase = "HIDDEN";
+            figureState.timer = 2.8 + Math.random() * 3.5;
+          }
+          break;
+      }
+    }
+
+    // =========================================================================
+    // PROCEDURAL HORROR FIGURE RENDERER (ZERO EXTERNAL ASSETS)
+    // =========================================================================
+    function drawPersonBehindYou(ctx, cw, ch, styleName) {
+      if (figureState.amount <= 0.01) return;
+
+      const userX = figureState.userCenterX * cw;
+      const userW = Math.max(cw * 0.22, figureState.userWidth * cw);
+      const userTop = figureState.userTopY * ch;
+
+      // Position figure slightly behind and peeking out past user's shoulder
+      const peekOffset = figureState.side * userW * (0.28 + 0.34 * figureState.amount);
+      const breathY = Math.sin(figureState.breathPhase) * ch * 0.006;
+      const figX = userX + peekOffset;
+      const figHeight = ch * 0.72 * figureState.depthScale;
+      const figY = Math.max(ch * 0.08, userTop - figHeight * 0.04) + breathY;
+
+      if (customFigureReady && customFigure) {
+        ctx.save();
+        ctx.globalAlpha = Math.min(0.95, figureState.amount * 1.1);
+        const w = figHeight * (customFigure.width / customFigure.height);
+        ctx.filter = "blur(1.5px) brightness(0.65) contrast(1.15)";
+        ctx.drawImage(customFigure, figX - w * 0.5, figY, w, figHeight);
+        ctx.restore();
+        return;
+      }
+
+      ctx.save();
+      ctx.translate(figX, figY);
+
+      // Subtle depth-of-field blur so figure matches background camera focus
+      const isGlitch = styleName === "Glitch" && (figureState.glitchTimer > 0 || Math.random() < 0.08);
+      if (isGlitch) {
+        ctx.translate((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 5);
+      }
+
+      ctx.globalAlpha = Math.min(0.94, figureState.amount * 1.15);
+      ctx.filter = "blur(2.2px)";
+
+      const headR = figHeight * 0.115;
+      const shoulderW = figHeight * 0.34;
+
+      // 1. Torso / Coat Silhouette
+      const bodyGrad = ctx.createLinearGradient(0, headR * 1.6, 0, figHeight);
+      if (styleName === "Watcher") {
+        bodyGrad.addColorStop(0, "rgba(24, 24, 30, 0.96)");
+        bodyGrad.addColorStop(0.5, "rgba(14, 14, 18, 0.98)");
+        bodyGrad.addColorStop(1, "rgba(6, 6, 8, 1)");
+      } else {
+        bodyGrad.addColorStop(0, "rgba(10, 10, 14, 0.96)");
+        bodyGrad.addColorStop(1, "rgba(3, 3, 5, 0.99)");
+      }
+
+      ctx.fillStyle = bodyGrad;
+      ctx.beginPath();
+      ctx.moveTo(-shoulderW * 0.48, figHeight);
+      ctx.quadraticCurveTo(-shoulderW * 0.52, headR * 2.5, -shoulderW * 0.36, headR * 2.05);
+      ctx.quadraticCurveTo(0, headR * 1.65, shoulderW * 0.36, headR * 2.05);
+      ctx.quadraticCurveTo(shoulderW * 0.52, headR * 2.5, shoulderW * 0.48, figHeight);
+      ctx.closePath();
+      ctx.fill();
+
+      // Subtle collar / hood rim light
+      ctx.strokeStyle = "rgba(170, 190, 220, 0.12)";
+      ctx.lineWidth = Math.max(1.5, headR * 0.08);
+      ctx.stroke();
+
+      // 2. Head & Neck (with eerie slight tilt)
+      ctx.save();
+      ctx.translate(0, headR * 1.15);
+      ctx.rotate(figureState.headTilt + Math.sin(figureState.breathPhase * 0.5) * 0.03);
+
+      // Neck
+      ctx.fillStyle = styleName === "Watcher" ? "rgba(36, 34, 38, 0.95)" : "rgba(10, 10, 13, 0.98)";
+      ctx.fillRect(-headR * 0.28, headR * 0.65, headR * 0.56, headR * 0.6);
+
+      // Head / Cranium
+      const headGrad = ctx.createRadialGradient(
+        -headR * 0.2, -headR * 0.25, headR * 0.1,
+        0, 0, headR * 1.15
+      );
+      if (styleName === "Watcher") {
+        headGrad.addColorStop(0, "rgba(135, 132, 138, 0.92)");
+        headGrad.addColorStop(0.55, "rgba(62, 60, 68, 0.96)");
+        headGrad.addColorStop(1, "rgba(14, 14, 18, 0.99)");
+      } else {
+        headGrad.addColorStop(0, "rgba(28, 28, 34, 0.95)");
+        headGrad.addColorStop(0.7, "rgba(10, 10, 14, 0.98)");
+        headGrad.addColorStop(1, "rgba(4, 4, 6, 1)");
+      }
+
+      ctx.fillStyle = headGrad;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, headR * 0.82, headR * 1.06, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Sunken eye sockets
+      ctx.fillStyle = "rgba(3, 3, 5, 0.92)";
+      for (let side = -1; side <= 1; side += 2) {
+        ctx.beginPath();
+        ctx.ellipse(side * headR * 0.30, -headR * 0.08, headR * 0.17, headR * 0.13, side * 0.12, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Faint pale eyes / catchlights staring directly into the camera
+      ctx.filter = "blur(0.8px)";
+      const eyeGlow = styleName === "Watcher" ? "rgba(235, 240, 255, 0.72)" : "rgba(215, 225, 245, 0.42)";
+      for (let side = -1; side <= 1; side += 2) {
+        ctx.fillStyle = eyeGlow;
+        ctx.beginPath();
+        ctx.arc(side * headR * 0.29, -headR * 0.08, headR * 0.045, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Subtle gaunt mouth shadow (Watcher mode)
+      if (styleName === "Watcher") {
+        ctx.fillStyle = "rgba(8, 6, 8, 0.85)";
+        ctx.beginPath();
+        ctx.ellipse(0, headR * 0.46, headR * 0.18, headR * 0.09, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+
+      // Glitch scanline slices
+      if (isGlitch) {
+        ctx.filter = "none";
+        ctx.fillStyle = "rgba(200, 230, 255, 0.16)";
+        for (let i = 0; i < 4; i++) {
+          const sy = Math.random() * figHeight;
+          ctx.fillRect(-shoulderW * 0.6, sy, shoulderW * 1.2, 3 + Math.random() * 6);
+        }
+      }
+
+      ctx.restore();
+    }
+
+    // =========================================================================
+    // CANVAS SIZING & VIDEO COVER MAPPING
+    // =========================================================================
+    function syncCanvasSize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.floor(window.innerWidth * dpr);
+      const h = Math.floor(window.innerHeight * dpr);
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+        fgCanvas.width = w;
+        fgCanvas.height = h;
+      }
+    }
+
+    function getCoverMetrics(vw, vh, cw, ch) {
+      const videoAspect = vw / vh;
+      const canvasAspect = cw / ch;
+      let drawW, drawH, offsetX, offsetY;
+
+      if (canvasAspect > videoAspect) {
+        drawW = cw;
+        drawH = cw / videoAspect;
+        offsetX = 0;
+        offsetY = (ch - drawH) * 0.5;
+      } else {
+        drawH = ch;
+        drawW = ch * videoAspect;
+        offsetX = (cw - drawW) * 0.5;
+        offsetY = 0;
+      }
+      return { drawW, drawH, offsetX, offsetY };
+    }
+
+    function drawVideoFrame(targetCtx, cw, metrics, mirrored) {
+      targetCtx.save();
+      if (mirrored) {
+        targetCtx.translate(cw, 0);
+        targetCtx.scale(-1, 1);
+      }
+      targetCtx.drawImage(video, metrics.offsetX, metrics.offsetY, metrics.drawW, metrics.drawH);
+      targetCtx.restore();
+    }
+
+    // =========================================================================
+    // CAMERA & MEDIAPIPE INITIALIZATION
+    // =========================================================================
+    async function startCamera() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new Error(
+          "Camera API unavailable. Ensure you are using HTTPS (or localhost) on a supported browser."
+        );
+      }
+
+      if (currentStream) {
+        currentStream.getTracks().forEach((t) => t.stop());
+      }
+
+      currentStream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: {
+          facingMode: { ideal: facingMode },
+          width: { ideal: 1280 },
+          height: { ideal: 720 }
+        }
+      });
+      video.srcObject = currentStream;
+
+      await new Promise((resolve) => {
+        video.onloadedmetadata = () => {
+          video.play().then(resolve).catch(resolve);
+        };
+      });
+      lastVideoTime = -1;
+    }
+
+    async function initSegmenter() {
+      const vision = await FilesetResolver.forVisionTasks(CONFIG.WASM_CDN);
+      const options = {
+        baseOptions: {
+          modelAssetPath: CONFIG.SEGMENTER_MODEL_URL,
+          delegate: "GPU"
+        },
+        runningMode: "VIDEO",
+        outputCategoryMask: false,
+        outputConfidenceMasks: true
+      };
+
+      try {
+        imageSegmenter = await ImageSegmenter.createFromOptions(vision, options);
+      } catch (gpuErr) {
+        console.warn("GPU delegate failed, falling back to CPU:", gpuErr);
+        options.baseOptions.delegate = "CPU";
+        imageSegmenter = await ImageSegmenter.createFromOptions(vision, options);
+      }
+    }
+
+    async function boot() {
+      retryBtn.style.display = "none";
+      spinner.style.display = "block";
+      overlay.classList.remove("hidden");
+      overlayTitle.textContent = "Loading Person Behind You AR";
+      overlayMsg.textContent = "Initializing MediaPipe Segmentation & camera…";
+
+      try {
+        await Promise.all([initSegmenter(), startCamera()]);
+        overlay.classList.add("hidden");
+        requestAnimationFrame(renderLoop);
+      } catch (err) {
+        console.error(err);
+        spinner.style.display = "none";
+        overlayTitle.textContent = "Camera or AI Unavailable";
+        overlayMsg.textContent = err.message || "Please allow camera access over HTTPS.";
+        retryBtn.style.display = "inline-block";
+      }
+    }
+
+    // =========================================================================
+    // MAIN AR RENDER LOOP
+    // =========================================================================
+    let lastMaskWidth = 0;
+    let lastMaskHeight = 0;
+
+    function updateForegroundMask(confidenceMask, mirrored, cw, ch, metrics) {
+      const mw = confidenceMask.width;
+      const mh = confidenceMask.height;
+      const data = confidenceMask.getAsFloat32Array();
+
+      if (mw !== lastMaskWidth || mh !== lastMaskHeight) {
+        maskCanvas.width = mw;
+        maskCanvas.height = mh;
+        maskImageData = maskCtx.createImageData(mw, mh);
+        lastMaskWidth = mw;
+        lastMaskHeight = mh;
+      }
+
+      const pixels = maskImageData.data;
+      let sumX = 0;
+      let count = 0;
+      let minX = mw;
+      let maxX = 0;
+      let minY = mh;
+
+      // Build smooth alpha mask + track user's foreground bounding box
+      for (let y = 0; y < mh; y++) {
+        for (let x = 0; x < mw; x++) {
+          const srcX = mirrored ? mw - 1 - x : x;
+          const conf = data[y * mw + srcX];
+          // Smoothstep threshold to keep hair/shoulder edges clean
+          const alpha = conf <= 0.32 ? 0 : conf >= 0.72 ? 1 : (conf - 0.32) / 0.4;
+          const idx = (y * mw + x) * 4;
+          pixels[idx] = 255;
+          pixels[idx + 1] = 255;
+          pixels[idx + 2] = 255;
+          pixels[idx + 3] = (alpha * 255) | 0;
+
+          if (conf > 0.6) {
+            sumX += x;
+            count++;
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+          }
+        }
+      }
+
+      maskCtx.putImageData(maskImageData, 0, 0);
+
+      if (count > 50) {
+        const normCenterX = (metrics.offsetX + (sumX / count / mw) * metrics.drawW) / cw;
+        const normTopY = (metrics.offsetY + (minY / mh) * metrics.drawH) / ch;
+        const normWidth = (((maxX - minX) / mw) * metrics.drawW) / cw;
+
+        figureState.prevUserCenterX = figureState.userCenterX;
+        figureState.userCenterX += (normCenterX - figureState.userCenterX) * 0.25;
+        figureState.userTopY += (normTopY - figureState.userTopY) * 0.25;
+        figureState.userWidth += (normWidth - figureState.userWidth) * 0.2;
+      }
+
+      // Composite foreground person onto fgCanvas using the alpha mask
+      fgCtx.clearRect(0, 0, cw, ch);
+      fgCtx.save();
+      fgCtx.globalCompositeOperation = "source-over";
+      fgCtx.filter = "blur(1.5px)";
+      fgCtx.drawImage(maskCanvas, metrics.offsetX, metrics.offsetY, metrics.drawW, metrics.drawH);
+      fgCtx.filter = "none";
+      fgCtx.globalCompositeOperation = "source-in";
+      drawVideoFrame(fgCtx, cw, metrics, mirrored);
+      fgCtx.restore();
+    }
+
+    function renderLoop(now) {
+      const dt = Math.min((now - lastFrameTime) / 1000, 0.05);
+      lastFrameTime = now;
+
+      syncCanvasSize();
+
+      if (video.readyState >= 2 && video.videoWidth > 0) {
+        const cw = canvas.width;
+        const ch = canvas.height;
+        const metrics = getCoverMetrics(video.videoWidth, video.videoHeight, cw, ch);
+        const mirrored = facingMode === "user";
+
+        // 1. Run MediaPipe ImageSegmenter on new video frames
+        if (imageSegmenter && video.currentTime !== lastVideoTime) {
+          lastVideoTime = video.currentTime;
+          imageSegmenter.segmentForVideo(video, now, (result) => {
+            if (result.confidenceMasks && result.confidenceMasks.length > 0) {
+              updateForegroundMask(result.confidenceMasks[0], mirrored, cw, ch, metrics);
+            }
+          });
+        }
+
+        const userDeltaX = Math.abs(figureState.userCenterX - figureState.prevUserCenterX);
+        const userMovedQuickly = userDeltaX > 0.018;
+        updateFigureDirector(dt, userMovedQuickly);
+
+        // 2. Layer 1: Background camera feed
+        drawVideoFrame(ctx, cw, metrics, mirrored);
+
+        // Slight eerie vignette during lunge
+        if (figureState.phase === "LUNGE" && figureState.amount > 0.3) {
+          const vig = ctx.createRadialGradient(cw * 0.5, ch * 0.5, cw * 0.2, cw * 0.5, ch * 0.5, Math.max(cw, ch) * 0.75);
+          vig.addColorStop(0, "rgba(0,0,0,0)");
+          vig.addColorStop(1, `rgba(0,0,0,${0.38 * figureState.amount})`);
+          ctx.fillStyle = vig;
+          ctx.fillRect(0, 0, cw, ch);
+        }
+
+        // 3. Layer 2: Creepy figure behind the user
+        const currentStyle = CONFIG.STYLES[styleIndex];
+        drawPersonBehindYou(ctx, cw, ch, currentStyle);
+
+        // 4. Layer 3: Segmented foreground user (occludes the figure behind them!)
+        ctx.drawImage(fgCanvas, 0, 0);
+
+        if (isRecording) {
+          const elapsed = Math.floor((performance.now() - recordStartTime) / 1000);
+          const mins = String(Math.floor(elapsed / 60)).padStart(2, "0");
+          const secs = String(elapsed % 60).padStart(2, "0");
+          statusText.textContent = `REC ${mins}:${secs}`;
+        } else {
+          statusText.textContent = `${currentStyle} mode • ${
+            figureState.phase === "HIDDEN" ? "Waiting…" : "Behind you!"
+          }`;
+        }
+      }
+
+      requestAnimationFrame(renderLoop);
+    }
+
+    // =========================================================================
+    // UI CONTROLS & VIDEO RECORDING
+    // =========================================================================
+    let uiHidden = true;
+    function setUiHidden(hidden) {
+      uiHidden = hidden;
+      statusBar.classList.toggle("ui-hidden", uiHidden);
+      controlsBar.classList.toggle("ui-hidden", uiHidden);
+      toggleUiBtn.classList.toggle("ui-hidden", uiHidden);
+      toggleUiBtn.setAttribute("aria-label", uiHidden ? "Show Controls" : "Hide Controls");
+    }
+
+    toggleUiBtn.addEventListener("click", () => setUiHidden(!uiHidden));
+    canvas.addEventListener("click", () => {
+      if (uiHidden) setUiHidden(false);
+    });
+
+    flipBtn.addEventListener("click", async () => {
+      flipBtn.disabled = true;
+      facingMode = facingMode === "user" ? "environment" : "user";
+      try {
+        await startCamera();
+      } catch (err) {
+        console.error("Camera flip error:", err);
+        facingMode = facingMode === "user" ? "environment" : "user";
+      } finally {
+        flipBtn.disabled = false;
+      }
+    });
+
+    triggerBtn.addEventListener("click", () => {
+      triggerFigureEvent(figureState.phase === "STARE");
+    });
+
+    styleBtn.addEventListener("click", () => {
+      styleIndex = (styleIndex + 1) % CONFIG.STYLES.length;
+      styleLabel.textContent = CONFIG.STYLES[styleIndex];
+    });
+
+    function getSupportedMimeType() {
+      const candidates = [
+        "video/mp4",
+        "video/webm;codecs=vp9",
+        "video/webm;codecs=vp8",
+        "video/webm"
+      ];
+      if (typeof MediaRecorder === "undefined") return "";
+      return candidates.find((type) => MediaRecorder.isTypeSupported(type)) || "";
+    }
+
+    function stopRecording() {
+      if (mediaRecorder && mediaRecorder.state !== "inactive") {
+        mediaRecorder.stop();
+      }
+      isRecording = false;
+      recDot.classList.remove("active");
+      recordBtn.classList.remove("recording");
+      recordIcon.textContent = "⏺️";
+      recordLabel.textContent = "Record";
+    }
+
+    recordBtn.addEventListener("click", () => {
+      if (isRecording) {
+        stopRecording();
+        return;
+      }
+
+      if (typeof MediaRecorder === "undefined" || !canvas.captureStream) {
+        alert("Video recording is not supported on this browser.");
+        return;
+      }
+
+      const mimeType = getSupportedMimeType();
+      const stream = canvas.captureStream(30);
+      recordedChunks = [];
+
+      try {
+        mediaRecorder = mimeType
+          ? new MediaRecorder(stream, { mimeType })
+          : new MediaRecorder(stream);
+      } catch (err) {
+        alert("Could not start video recorder: " + err.message);
+        return;
+      }
+
+      mediaRecorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) {
+          recordedChunks.push(e.data);
+        }
+      };
+
+      mediaRecorder.onstop = () => {
+        const finalType = mediaRecorder.mimeType || mimeType || "video/webm";
+        const ext = finalType.includes("mp4") ? "mp4" : "webm";
+        const blob = new Blob(recordedChunks, { type: finalType });
+        const url = URL.createObjectURL(blob);
+
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `person-behind-you-${Date.now()}.${ext}`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+      };
+
+      mediaRecorder.start(250);
+      isRecording = true;
+      recordStartTime = performance.now();
+      recDot.classList.add("active");
+      recordBtn.classList.add("recording");
+      recordIcon.textContent = "⏹️";
+      recordLabel.textContent = "Stop";
+    });
+
+    retryBtn.addEventListener("click", boot);
+
+    // Boot application
+    boot();
+  </script>
+</body>
+</html>

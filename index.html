@@ -97,10 +97,10 @@
       left: 0;
       right: 0;
       bottom: 0;
-      padding: 14px 14px max(18px, env(safe-area-inset-bottom));
+      padding: 14px 10px max(18px, env(safe-area-inset-bottom));
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 10px;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 8px;
       background: linear-gradient(to top, rgba(0, 0, 0, 0.78) 0%, rgba(0, 0, 0, 0) 100%);
       z-index: 10;
       transition: opacity 0.25s ease;
@@ -262,17 +262,22 @@
     </button>
     <button id="triggerBtn" class="btn" type="button" aria-label="Trigger Peek">
       <span class="icon">👻</span>
-      <span>Peek Now</span>
+      <span>Peek</span>
     </button>
     <button id="styleBtn" class="btn" type="button" aria-label="Switch Style">
       <span class="icon">🎭</span>
       <span id="styleLabel">Shadow</span>
+    </button>
+    <button id="photoBtn" class="btn" type="button" aria-label="Load Custom Person Photo">
+      <span class="icon">📷</span>
+      <span>Photo</span>
     </button>
     <button id="recordBtn" class="btn" type="button" aria-label="Record Video">
       <span class="icon" id="recordIcon">⏺️</span>
       <span id="recordLabel">Record</span>
     </button>
   </div>
+  <input id="photoInput" type="file" accept="image/*" hidden />
 
   <div id="overlay">
     <div id="spinner" class="spinner"></div>
@@ -342,6 +347,8 @@
     const triggerBtn = document.getElementById("triggerBtn");
     const styleBtn = document.getElementById("styleBtn");
     const styleLabel = document.getElementById("styleLabel");
+    const photoBtn = document.getElementById("photoBtn");
+    const photoInput = document.getElementById("photoInput");
     const recordBtn = document.getElementById("recordBtn");
     const recordIcon = document.getElementById("recordIcon");
     const recordLabel = document.getElementById("recordLabel");
@@ -509,22 +516,22 @@
       figRenderCtx.scale(scale, scale);
       figRenderCtx.translate(-pivotX, -pivotY);
 
-      // Match camera depth-of-field and low-light exposure
+      // Match camera depth-of-field and room exposure naturally
       const baseBright =
         styleName === "Watcher"
-          ? 0.34 + envColor.luma * 0.32
+          ? 0.48 + envColor.luma * 0.36
           : styleName === "Glitch"
-            ? 0.28 + envColor.luma * 0.24
-            : 0.16 + envColor.luma * 0.20;
-      const sat = styleName === "Watcher" ? 0.32 : 0.12;
-      figRenderCtx.filter = `blur(2.4px) brightness(${baseBright.toFixed(2)}) contrast(1.16) saturate(${sat})`;
+            ? 0.38 + envColor.luma * 0.28
+            : 0.26 + envColor.luma * 0.28;
+      const sat = styleName === "Watcher" ? 0.42 : 0.18;
+      figRenderCtx.filter = `blur(1.8px) brightness(${baseBright.toFixed(2)}) contrast(1.12) saturate(${sat})`;
       figRenderCtx.drawImage(refFigureCanvas, 0, 0);
       figRenderCtx.filter = "none";
 
       // Tint figure with the room's actual ambient shadow color so it blends into the environment
       figRenderCtx.globalCompositeOperation = "source-atop";
-      const tintAlpha = styleName === "Watcher" ? 0.45 : 0.65;
-      figRenderCtx.fillStyle = `rgba(${(envColor.r * 0.38) | 0}, ${(envColor.g * 0.38) | 0}, ${(envColor.b * 0.42) | 0}, ${tintAlpha})`;
+      const tintAlpha = styleName === "Watcher" ? 0.32 : 0.52;
+      figRenderCtx.fillStyle = `rgba(${(envColor.r * 0.45) | 0}, ${(envColor.g * 0.45) | 0}, ${(envColor.b * 0.48) | 0}, ${tintAlpha})`;
       figRenderCtx.fillRect(0, 0, cw, ch);
 
       if (isGlitch) {
@@ -885,6 +892,27 @@
     styleBtn.addEventListener("click", () => {
       styleIndex = (styleIndex + 1) % CONFIG.STYLES.length;
       styleLabel.textContent = CONFIG.STYLES[styleIndex];
+    });
+
+    photoBtn.addEventListener("click", () => {
+      photoInput.click();
+    });
+
+    photoInput.addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        customFigure = img;
+        customFigureReady = true;
+        triggerFigureEvent(false);
+        URL.revokeObjectURL(url);
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+      };
+      img.src = url;
     });
 
     function getSupportedMimeType() {

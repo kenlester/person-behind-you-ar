@@ -364,8 +364,8 @@
 
     // Built-in photorealistic person cutouts + optional custom cutout image
     const PERSON_ASSETS = {
-      Man: { src: "assets/man.png?v=2", headFraction: 0.29, img: new Image(), ready: false },
-      Woman: { src: "assets/woman.png?v=2", headFraction: 0.33, img: new Image(), ready: false }
+      Man: { src: "assets/man.png?v=2", headFraction: 0.33, img: new Image(), ready: false },
+      Woman: { src: "assets/woman.png?v=2", headFraction: 0.35, img: new Image(), ready: false }
     };
     Object.values(PERSON_ASSETS).forEach((entry) => {
       entry.img.onload = () => { entry.ready = true; };
@@ -400,7 +400,7 @@
       timer: 2.2,            // countdown until next event
       side: 1,               // -1 = left shoulder, +1 = right shoulder
       amount: 0,             // 0 = tucked behind user, 1 = fully peeking
-      depthScale: 0.84,      // slightly smaller than viewer's head/body
+      depthScale: 0.75,      // slightly smaller than viewer's head/body
       headTilt: 0,
       breathPhase: 0,
       glitchTimer: 0,
@@ -417,13 +417,13 @@
       if (forceLunge || (Math.random() < 0.28 && figureState.phase === "HIDDEN")) {
         figureState.phase = "LUNGE";
         figureState.timer = 1.6;
-        figureState.depthScale = 0.86;
+        figureState.depthScale = 0.76;
       } else {
         figureState.phase = "PEEK_IN";
         figureState.timer = 1.5;
-        figureState.depthScale = 0.80 + Math.random() * 0.08;
+        figureState.depthScale = 0.72 + Math.random() * 0.06;
       }
-      figureState.headTilt = (Math.random() - 0.5) * 0.08;
+      figureState.headTilt = figureState.side * (0.09 + Math.random() * 0.03);
     }
 
     function updateFigureDirector(dt, userMovedQuickly) {
@@ -465,8 +465,8 @@
           break;
 
         case "LUNGE":
-          figureState.amount = Math.min(1.12, figureState.amount + dt * 2.4);
-          figureState.depthScale = Math.min(1.06, figureState.depthScale + dt * 0.28);
+          figureState.amount = Math.min(1.10, figureState.amount + dt * 2.2);
+          figureState.depthScale = Math.min(0.88, figureState.depthScale + dt * 0.14);
           figureState.timer -= dt;
           if (figureState.timer <= 0) {
             figureState.phase = "DUCK_OUT";
@@ -494,15 +494,15 @@
       const headW = Math.max(cw * 0.11, figureState.userHeadWidth * cw);
       const userTop = figureState.userTopY * ch;
 
-      // Scale figure slightly smaller than the viewer's head (depthScale ~0.80-0.88)
+      // Scale figure slightly smaller than the viewer's head (depthScale ~0.72-0.78)
       const scale = figureState.depthScale;
       const clampedAmt = Math.min(1, figureState.amount);
       const ease = 1 - Math.pow(1 - clampedAmt, 3);
-      const lungeExtra = figureState.amount > 1 ? (figureState.amount - 1) * 1.4 : 0;
-      const peekOffset = figureState.side * headW * (0.14 + 1.04 * ease + lungeExtra);
+      const lungeExtra = figureState.amount > 1 ? (figureState.amount - 1) * 0.8 : 0;
+      const peekOffset = figureState.side * headW * (0.04 + 0.58 * ease + lungeExtra);
       const breathY = Math.sin(figureState.breathPhase) * ch * 0.0035;
       const figCenterX = userX + peekOffset;
-      const topY = userTop + headW * 0.10 + breathY;
+      const topY = userTop + headW * 0.14 + breathY;
 
       // Choose photorealistic person cutout (Man, Woman, or uploaded Custom photo)
       let personImg = null;
@@ -525,12 +525,14 @@
 
         // Match room exposure & subtle webcam depth-of-field
         const roomBright = Math.max(0.45, Math.min(1.22, 0.52 + envColor.luma * 1.05));
+        const pivotY = topY + figH * 0.72;
+        const leanAngle = figureState.headTilt * ease + Math.sin(figureState.breathPhase * 0.5) * 0.008;
 
         figRenderCtx.clearRect(0, 0, cw, ch);
         figRenderCtx.save();
-        figRenderCtx.translate(figCenterX, topY);
-        figRenderCtx.rotate(figureState.headTilt * 0.45 + Math.sin(figureState.breathPhase * 0.5) * 0.008);
-        figRenderCtx.translate(-figCenterX, -topY);
+        figRenderCtx.translate(figCenterX, pivotY);
+        figRenderCtx.rotate(leanAngle);
+        figRenderCtx.translate(-figCenterX, -pivotY);
 
         figRenderCtx.filter = `blur(1.3px) brightness(${roomBright.toFixed(2)}) contrast(1.03) saturate(0.92)`;
         figRenderCtx.drawImage(personImg, drawX, topY, figW, figH);

@@ -400,7 +400,7 @@
       timer: 2.2,            // countdown until next event
       side: 1,               // -1 = left shoulder, +1 = right shoulder
       amount: 0,             // 0 = tucked behind user, 1 = fully peeking
-      depthScale: 0.75,      // slightly smaller than viewer's head/body
+      depthScale: 0.58,      // noticeably smaller than viewer's head/body
       headTilt: 0,
       breathPhase: 0,
       glitchTimer: 0,
@@ -417,11 +417,11 @@
       if (forceLunge || (Math.random() < 0.25 && figureState.phase === "HIDDEN")) {
         figureState.phase = "LUNGE";
         figureState.timer = 2.4;
-        figureState.depthScale = 0.75;
+        figureState.depthScale = 0.60;
       } else {
         figureState.phase = "PEEK_IN";
         figureState.timer = 3.2;
-        figureState.depthScale = 0.72 + Math.random() * 0.05;
+        figureState.depthScale = 0.56 + Math.random() * 0.06;
       }
       figureState.headTilt = figureState.side * (0.21 + Math.random() * 0.03);
     }
@@ -466,7 +466,7 @@
 
         case "LUNGE":
           figureState.amount = Math.min(1.08, figureState.amount + dt * 0.50);
-          figureState.depthScale = Math.min(0.84, figureState.depthScale + dt * 0.05);
+          figureState.depthScale = Math.min(0.68, figureState.depthScale + dt * 0.04);
           figureState.timer -= dt;
           if (figureState.timer <= 0) {
             figureState.phase = "DUCK_OUT";
@@ -494,15 +494,16 @@
       const headW = Math.max(cw * 0.11, figureState.userHeadWidth * cw);
       const userTop = figureState.userTopY * ch;
 
-      // Scale figure slightly smaller than the viewer's head (depthScale ~0.72-0.77)
+      // Scale figure noticeably smaller than the viewer's head (depthScale ~0.56-0.62)
       const scale = figureState.depthScale;
       const clampedAmt = Math.min(1, figureState.amount);
       const ease = clampedAmt * clampedAmt * (3 - 2 * clampedAmt);
-      const lungeExtra = figureState.amount > 1 ? (figureState.amount - 1) * 0.6 : 0;
-      const peekOffset = figureState.side * headW * (0.56 * ease + lungeExtra);
+      const lungeExtra = figureState.amount > 1 ? (figureState.amount - 1) * 0.45 : 0;
+      const peekOffset = figureState.side * headW * (0.52 * ease + lungeExtra);
       const breathY = Math.sin(figureState.breathPhase) * ch * 0.0035;
       const figCenterX = userX + peekOffset;
-      const topY = userTop + headW * (0.44 - 0.30 * ease) + breathY;
+      // Rise diagonally up and out from behind the center of the user's chest/shoulders
+      const topY = userTop + headW * (0.95 - 0.82 * ease) + breathY;
 
       // Choose photorealistic person cutout (Man, Woman, or uploaded Custom photo)
       let personImg = null;
@@ -755,17 +756,24 @@
       maskCtx.putImageData(maskImageData, 0, 0);
 
       if (count > 50) {
-        // Measure head width specifically from top 26% of foreground silhouette
-        const headBottomY = minY + Math.max(8, (maxY - minY) * 0.26);
-        let headMinX = mw;
-        let headMaxX = 0;
-        for (let y = minY; y <= headBottomY && y < mh; y++) {
+        // Measure head width strictly across the head region (4%–16% down from top)
+        const headStartY = minY + Math.floor((maxY - minY) * 0.04);
+        const headEndY = minY + Math.max(6, Math.floor((maxY - minY) * 0.16));
+        let headRowWidthSum = 0;
+        let headRowCount = 0;
+        for (let y = headStartY; y <= headEndY && y < mh; y++) {
+          let rMin = mw;
+          let rMax = 0;
           for (let x = minX; x <= maxX; x++) {
             const srcX = mirrored ? mw - 1 - x : x;
             if (data[y * mw + srcX] > 0.6) {
-              if (x < headMinX) headMinX = x;
-              if (x > headMaxX) headMaxX = x;
+              if (x < rMin) rMin = x;
+              if (x > rMax) rMax = x;
             }
+          }
+          if (rMax > rMin) {
+            headRowWidthSum += rMax - rMin;
+            headRowCount++;
           }
         }
 
@@ -773,10 +781,8 @@
         const normTopY = (metrics.offsetY + (minY / mh) * metrics.drawH) / ch;
         const normBottomY = (metrics.offsetY + (maxY / mh) * metrics.drawH) / ch;
         const normWidth = (((maxX - minX) / mw) * metrics.drawW) / cw;
-        const normHeadW =
-          headMaxX > headMinX
-            ? (((headMaxX - headMinX) / mw) * metrics.drawW) / cw
-            : normWidth * 0.45;
+        const avgHeadPx = headRowCount > 0 ? headRowWidthSum / headRowCount : (maxX - minX) * 0.42;
+        const normHeadW = ((avgHeadPx / mw) * metrics.drawW) / cw;
 
         figureState.prevUserCenterX = figureState.userCenterX;
         figureState.userCenterX += (normCenterX - figureState.userCenterX) * 0.25;

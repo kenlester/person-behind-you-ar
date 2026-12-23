@@ -9,6 +9,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Person Behind You — AR Filter</title>
+  <link rel="preload" as="image" href="assets/man.png?v=2" />
+  <link rel="preload" as="image" href="assets/woman.png?v=2" />
   <style>
     :root {
       --glass-bg: rgba(14, 14, 18, 0.62);
@@ -362,8 +364,8 @@
 
     // Built-in photorealistic person cutouts + optional custom cutout image
     const PERSON_ASSETS = {
-      Man: { src: "assets/man.png", headFraction: 0.29, img: new Image(), ready: false },
-      Woman: { src: "assets/woman.png", headFraction: 0.33, img: new Image(), ready: false }
+      Man: { src: "assets/man.png?v=2", headFraction: 0.29, img: new Image(), ready: false },
+      Woman: { src: "assets/woman.png?v=2", headFraction: 0.33, img: new Image(), ready: false }
     };
     Object.values(PERSON_ASSETS).forEach((entry) => {
       entry.img.onload = () => { entry.ready = true; };
@@ -548,7 +550,7 @@
         return;
       }
 
-      if (!hasRefFigure) return;
+      if (styleName !== "Shadow" || !hasRefFigure) return;
 
       // Fallback "Shadow" silhouette mode
       figRenderCtx.clearRect(0, 0, cw, ch);

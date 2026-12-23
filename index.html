@@ -414,16 +414,16 @@
 
     function triggerFigureEvent(forceLunge = false) {
       figureState.side = Math.random() < 0.5 ? -1 : 1;
-      if (forceLunge || (Math.random() < 0.28 && figureState.phase === "HIDDEN")) {
+      if (forceLunge || (Math.random() < 0.25 && figureState.phase === "HIDDEN")) {
         figureState.phase = "LUNGE";
-        figureState.timer = 1.6;
-        figureState.depthScale = 0.76;
+        figureState.timer = 2.4;
+        figureState.depthScale = 0.75;
       } else {
         figureState.phase = "PEEK_IN";
-        figureState.timer = 1.5;
-        figureState.depthScale = 0.72 + Math.random() * 0.06;
+        figureState.timer = 3.2;
+        figureState.depthScale = 0.72 + Math.random() * 0.05;
       }
-      figureState.headTilt = figureState.side * (0.09 + Math.random() * 0.03);
+      figureState.headTilt = figureState.side * (0.21 + Math.random() * 0.03);
     }
 
     function updateFigureDirector(dt, userMovedQuickly) {
@@ -446,11 +446,11 @@
           break;
 
         case "PEEK_IN":
-          figureState.amount = Math.min(1, figureState.amount + dt * 0.85);
+          figureState.amount = Math.min(1, figureState.amount + dt * 0.34);
           figureState.timer -= dt;
           if (figureState.timer <= 0 || figureState.amount >= 1) {
             figureState.phase = "STARE";
-            figureState.timer = 2.4 + Math.random() * 2.2;
+            figureState.timer = 2.8 + Math.random() * 2.2;
           }
           break;
 
@@ -465,8 +465,8 @@
           break;
 
         case "LUNGE":
-          figureState.amount = Math.min(1.10, figureState.amount + dt * 2.2);
-          figureState.depthScale = Math.min(0.88, figureState.depthScale + dt * 0.14);
+          figureState.amount = Math.min(1.08, figureState.amount + dt * 0.50);
+          figureState.depthScale = Math.min(0.84, figureState.depthScale + dt * 0.05);
           figureState.timer -= dt;
           if (figureState.timer <= 0) {
             figureState.phase = "DUCK_OUT";
@@ -475,7 +475,7 @@
           break;
 
         case "DUCK_OUT":
-          figureState.amount = Math.max(0, figureState.amount - dt * 2.8);
+          figureState.amount = Math.max(0, figureState.amount - dt * 0.48);
           if (figureState.amount <= 0.01) {
             figureState.phase = "HIDDEN";
             figureState.timer = 2.8 + Math.random() * 3.5;
@@ -494,15 +494,15 @@
       const headW = Math.max(cw * 0.11, figureState.userHeadWidth * cw);
       const userTop = figureState.userTopY * ch;
 
-      // Scale figure slightly smaller than the viewer's head (depthScale ~0.72-0.78)
+      // Scale figure slightly smaller than the viewer's head (depthScale ~0.72-0.77)
       const scale = figureState.depthScale;
       const clampedAmt = Math.min(1, figureState.amount);
-      const ease = 1 - Math.pow(1 - clampedAmt, 3);
-      const lungeExtra = figureState.amount > 1 ? (figureState.amount - 1) * 0.8 : 0;
-      const peekOffset = figureState.side * headW * (0.04 + 0.58 * ease + lungeExtra);
+      const ease = clampedAmt * clampedAmt * (3 - 2 * clampedAmt);
+      const lungeExtra = figureState.amount > 1 ? (figureState.amount - 1) * 0.6 : 0;
+      const peekOffset = figureState.side * headW * (0.56 * ease + lungeExtra);
       const breathY = Math.sin(figureState.breathPhase) * ch * 0.0035;
       const figCenterX = userX + peekOffset;
-      const topY = userTop + headW * 0.14 + breathY;
+      const topY = userTop + headW * (0.44 - 0.30 * ease) + breathY;
 
       // Choose photorealistic person cutout (Man, Woman, or uploaded Custom photo)
       let personImg = null;

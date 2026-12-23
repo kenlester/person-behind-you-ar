@@ -250,7 +250,7 @@
 
   <div id="statusBar" class="ui-hidden">
     <span id="recDot" class="rec-dot"></span>
-    <span id="statusText">Shadow mode • Tap screen for controls</span>
+    <span id="statusText">Man mode • Tap screen for controls</span>
   </div>
 
   <button id="toggleUiBtn" class="ui-hidden" type="button" aria-label="Show Controls" title="Hide/Show UI">👁️</button>
@@ -264,9 +264,9 @@
       <span class="icon">👻</span>
       <span>Peek</span>
     </button>
-    <button id="styleBtn" class="btn" type="button" aria-label="Switch Style">
-      <span class="icon">🎭</span>
-      <span id="styleLabel">Shadow</span>
+    <button id="styleBtn" class="btn" type="button" aria-label="Switch Person">
+      <span class="icon">🧑</span>
+      <span id="styleLabel">Man</span>
     </button>
     <button id="photoBtn" class="btn" type="button" aria-label="Load Custom Person Photo">
       <span class="icon">📷</span>
@@ -304,7 +304,7 @@
       SEGMENTER_MODEL_URL:
         "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite",
 
-      STYLES: ["Shadow", "Watcher", "Glitch"]
+      STYLES: ["Man", "Woman", "Shadow"]
     };
 
     // =========================================================================
@@ -360,13 +360,26 @@
     let lastFrameTime = performance.now();
     let styleIndex = 0;
 
-    // Optional custom cutout image
+    // Built-in photorealistic person cutouts + optional custom cutout image
+    const PERSON_ASSETS = {
+      Man: { src: "assets/man.png", headFraction: 0.29, img: new Image(), ready: false },
+      Woman: { src: "assets/woman.png", headFraction: 0.33, img: new Image(), ready: false }
+    };
+    Object.values(PERSON_ASSETS).forEach((entry) => {
+      entry.img.onload = () => { entry.ready = true; };
+      entry.img.onerror = () => { entry.ready = false; };
+      entry.img.src = entry.src;
+    });
+
     let customFigure = null;
     let customFigureReady = false;
     if (CONFIG.CUSTOM_FIGURE_IMAGE_URL) {
       customFigure = new Image();
       customFigure.crossOrigin = "anonymous";
-      customFigure.onload = () => { customFigureReady = true; };
+      customFigure.onload = () => {
+        customFigureReady = true;
+        if (!CONFIG.STYLES.includes("Custom")) CONFIG.STYLES.push("Custom");
+      };
       customFigure.onerror = () => { customFigureReady = false; };
       customFigure.src = CONFIG.CUSTOM_FIGURE_IMAGE_URL;
     }
@@ -470,7 +483,7 @@
     }
 
     // =========================================================================
-    // REALISTIC OUTLINE-MATCHED FIGURE RENDERER
+    // REALISTIC PERSON & LIGHTING-MATCHED COMPOSITING RENDERER
     // =========================================================================
     function drawPersonBehindYou(ctx, cw, ch, styleName) {
       if (figureState.amount <= 0.01) return;
@@ -478,72 +491,86 @@
       const userX = figureState.userCenterX * cw;
       const headW = Math.max(cw * 0.11, figureState.userHeadWidth * cw);
       const userTop = figureState.userTopY * ch;
-      const bodyH = Math.max(ch * 0.35, (figureState.userBottomY - figureState.userTopY) * ch);
 
-      // Scale figure slightly smaller than the viewer's head & body (depthScale ~0.82-0.88)
+      // Scale figure slightly smaller than the viewer's head (depthScale ~0.80-0.88)
       const scale = figureState.depthScale;
-      const peekOffset = figureState.side * headW * (0.42 + 0.72 * figureState.amount);
-      const breathY = Math.sin(figureState.breathPhase) * ch * 0.004;
+      const clampedAmt = Math.min(1, figureState.amount);
+      const ease = 1 - Math.pow(1 - clampedAmt, 3);
+      const lungeExtra = figureState.amount > 1 ? (figureState.amount - 1) * 1.4 : 0;
+      const peekOffset = figureState.side * headW * (0.14 + 1.04 * ease + lungeExtra);
+      const breathY = Math.sin(figureState.breathPhase) * ch * 0.0035;
       const figCenterX = userX + peekOffset;
-      const verticalShift = headW * 0.16 + breathY;
+      const topY = userTop + headW * 0.10 + breathY;
 
-      if (customFigureReady && customFigure) {
-        const figH = bodyH * scale;
-        const figW = figH * (customFigure.width / customFigure.height);
+      // Choose photorealistic person cutout (Man, Woman, or uploaded Custom photo)
+      let personImg = null;
+      let headFraction = 0.31;
+      if (styleName === "Custom" && customFigureReady && customFigure) {
+        personImg = customFigure;
+        headFraction = 0.31;
+      } else if (PERSON_ASSETS[styleName] && PERSON_ASSETS[styleName].ready) {
+        personImg = PERSON_ASSETS[styleName].img;
+        headFraction = PERSON_ASSETS[styleName].headFraction;
+      } else if (styleName !== "Shadow" && customFigureReady && customFigure) {
+        personImg = customFigure;
+        headFraction = 0.31;
+      }
+
+      if (personImg) {
+        const figW = (headW * scale) / headFraction;
+        const figH = figW * (personImg.height / personImg.width);
+        const drawX = figCenterX - figW * 0.5;
+
+        // Match room exposure & subtle webcam depth-of-field
+        const roomBright = Math.max(0.45, Math.min(1.22, 0.52 + envColor.luma * 1.05));
+
+        figRenderCtx.clearRect(0, 0, cw, ch);
+        figRenderCtx.save();
+        figRenderCtx.translate(figCenterX, topY);
+        figRenderCtx.rotate(figureState.headTilt * 0.45 + Math.sin(figureState.breathPhase * 0.5) * 0.008);
+        figRenderCtx.translate(-figCenterX, -topY);
+
+        figRenderCtx.filter = `blur(1.3px) brightness(${roomBright.toFixed(2)}) contrast(1.03) saturate(0.92)`;
+        figRenderCtx.drawImage(personImg, drawX, topY, figW, figH);
+        figRenderCtx.filter = "none";
+
+        // Subtle ambient room color-temperature tint so skin & clothing match the room
+        figRenderCtx.globalCompositeOperation = "source-atop";
+        figRenderCtx.fillStyle = `rgba(${envColor.r | 0}, ${envColor.g | 0}, ${envColor.b | 0}, 0.14)`;
+        figRenderCtx.fillRect(0, 0, cw, ch);
+        figRenderCtx.restore();
+
+        // Solid, opaque person emerging from behind your shoulders
         ctx.save();
-        ctx.globalAlpha = Math.min(0.92, figureState.amount * 1.1);
-        ctx.filter = `blur(2px) brightness(${0.35 + envColor.luma * 0.35}) contrast(1.12)`;
-        ctx.drawImage(customFigure, figCenterX - figW * 0.5, userTop + verticalShift, figW, figH);
+        ctx.globalAlpha = Math.min(1, figureState.amount * 4);
+        ctx.drawImage(figRenderCanvas, 0, 0);
         ctx.restore();
         return;
       }
 
       if (!hasRefFigure) return;
 
-      const isGlitch = styleName === "Glitch" && (figureState.glitchTimer > 0 || Math.random() < 0.08);
-      const jitterX = isGlitch ? (Math.random() - 0.5) * 12 : 0;
-      const jitterY = isGlitch ? (Math.random() - 0.5) * 4 : 0;
-
-      // Render into offscreen figRenderCanvas with room-matched lighting & depth blur
+      // Fallback "Shadow" silhouette mode
       figRenderCtx.clearRect(0, 0, cw, ch);
       figRenderCtx.save();
 
-      // Scale around the viewer's top-center head position so the silhouette stays aligned
       const pivotX = userX;
       const pivotY = userTop;
-      figRenderCtx.translate(figCenterX + jitterX, pivotY + verticalShift + jitterY);
+      figRenderCtx.translate(figCenterX, topY);
       figRenderCtx.rotate(figureState.headTilt + Math.sin(figureState.breathPhase * 0.5) * 0.015);
       figRenderCtx.scale(scale, scale);
       figRenderCtx.translate(-pivotX, -pivotY);
 
-      // Match camera depth-of-field and room exposure naturally
-      const baseBright =
-        styleName === "Watcher"
-          ? 0.48 + envColor.luma * 0.36
-          : styleName === "Glitch"
-            ? 0.38 + envColor.luma * 0.28
-            : 0.26 + envColor.luma * 0.28;
-      const sat = styleName === "Watcher" ? 0.42 : 0.18;
-      figRenderCtx.filter = `blur(1.8px) brightness(${baseBright.toFixed(2)}) contrast(1.12) saturate(${sat})`;
+      const baseBright = 0.24 + envColor.luma * 0.26;
+      figRenderCtx.filter = `blur(1.8px) brightness(${baseBright.toFixed(2)}) contrast(1.12) saturate(0.18)`;
       figRenderCtx.drawImage(refFigureCanvas, 0, 0);
       figRenderCtx.filter = "none";
 
-      // Tint figure with the room's actual ambient shadow color so it blends into the environment
       figRenderCtx.globalCompositeOperation = "source-atop";
-      const tintAlpha = styleName === "Watcher" ? 0.32 : 0.52;
-      figRenderCtx.fillStyle = `rgba(${(envColor.r * 0.45) | 0}, ${(envColor.g * 0.45) | 0}, ${(envColor.b * 0.48) | 0}, ${tintAlpha})`;
+      figRenderCtx.fillStyle = `rgba(${(envColor.r * 0.45) | 0}, ${(envColor.g * 0.45) | 0}, ${(envColor.b * 0.48) | 0}, 0.52)`;
       figRenderCtx.fillRect(0, 0, cw, ch);
-
-      if (isGlitch) {
-        figRenderCtx.fillStyle = "rgba(190, 220, 255, 0.18)";
-        for (let i = 0; i < 4; i++) {
-          figRenderCtx.fillRect(0, Math.random() * ch, cw, 2 + Math.random() * 5);
-        }
-      }
-
       figRenderCtx.restore();
 
-      // Composite blended silhouette behind the foreground user
       ctx.save();
       ctx.globalAlpha = Math.min(0.92, figureState.amount * 1.08);
       ctx.drawImage(figRenderCanvas, 0, 0);
@@ -906,6 +933,11 @@
       img.onload = () => {
         customFigure = img;
         customFigureReady = true;
+        if (!CONFIG.STYLES.includes("Custom")) {
+          CONFIG.STYLES.push("Custom");
+        }
+        styleIndex = CONFIG.STYLES.indexOf("Custom");
+        styleLabel.textContent = "Custom";
         triggerFigureEvent(false);
         URL.revokeObjectURL(url);
       };
